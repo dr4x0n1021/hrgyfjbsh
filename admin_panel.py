@@ -120,6 +120,40 @@ def get_channel_manager_keyboard():
     
     return markup
 
+
+def get_channel_type_keyboard():
+    """Kanal turini tanlash"""
+    markup = types.InlineKeyboardMarkup()
+    
+    markup.add(
+        types.InlineKeyboardButton("📢 Kanal", callback_data="add_channel_channel"),
+        types.InlineKeyboardButton("👥 Guruh", callback_data="add_channel_group")
+    )
+    markup.add(
+        types.InlineKeyboardButton("📺 YouTube", callback_data="add_channel_youtube"),
+        types.InlineKeyboardButton("🤖 Bot", callback_data="add_channel_bot")
+    )
+    markup.add(
+        types.InlineKeyboardButton("← Orqaga", callback_data="admin_manage_channels")
+    )
+    
+    return markup
+
+
+def format_channel_list(channels):
+    """Kanal/guruh ro'yxatini formatlash"""
+    if not channels:
+        return "📋 Kanal yoki guruh mavjud emas."
+
+    lines = ["📋 **SAQLANGAN KANALLAR VA GURUHLAR:**"]
+    for index, channel in enumerate(channels, start=1):
+        channel_id = channel.get('channel_id', "Noma'lumot")
+        channel_name = channel.get('name', "Noma'lumot")
+        channel_type = channel.get('type', 'unknown')
+        lines.append(f"{index}. `{channel_id}` — {channel_name} ({channel_type})")
+
+    return "\n".join(lines)
+
 # Admin harakatlari
 class AdminActions:
     @staticmethod

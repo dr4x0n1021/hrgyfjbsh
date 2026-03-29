@@ -18,6 +18,10 @@ channels_collection = db["channels"]
 class User:
     @staticmethod
     def create(user_id, username, first_name):
+        existing = users_collection.find_one({"user_id": user_id})
+        if existing:
+            return existing
+
         user_data = {
             "user_id": user_id,
             "username": username,
@@ -29,17 +33,21 @@ class User:
             "is_premium": False,
             "referral_code": None,
             "referred_by": None,
+            "language": None,
         }
-        users_collection.update_one(
-            {"user_id": user_id},
-            {"$set": user_data},
-            upsert=True
-        )
+        users_collection.insert_one(user_data)
         return user_data
 
     @staticmethod
     def get(user_id):
         return users_collection.find_one({"user_id": user_id})
+
+    @staticmethod
+    def set_language(user_id, language_code):
+        users_collection.update_one(
+            {"user_id": user_id},
+            {"$set": {"language": language_code}}
+        )
 
     @staticmethod
     def add_balance(user_id, amount):

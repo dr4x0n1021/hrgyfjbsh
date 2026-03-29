@@ -33,6 +33,7 @@ CRYSTAL_PRICES = {
 SERVICE_PRICES = {
     "cybersecurity": 5,      # URL, APK, Email, Telefon tekshirish
     "advanced_tech": 20,     # IP, WHOIS, SSL, DNS, Port, Subdomen
+    "information_gathering": 200,  # Information Gathering
     "ai_helper": 10,         # AI Yordamchi
     "bot_creation": 10000,   # Bot Yaratish (bir martalik)
 }
