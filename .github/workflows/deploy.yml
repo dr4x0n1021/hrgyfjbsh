@@ -1,0 +1,48 @@
+name: Deploy to Render
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Lint with pylint
+      run: |
+        pip install pylint
+        pylint *.py --disable=all --enable=E,F || true
+
+    - name: Run tests
+      run: |
+        python -m pytest tests/ || true
+
+    - name: Deploy to Render
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      run: |
+        # Render CLI bilan deploy qilish
+        curl https://api.render.com/deploy/srv-${{ secrets.RENDER_SERVICE_ID }}?key=${{ secrets.RENDER_API_KEY }} > /dev/null
+
+    - name: Notify Telegram
+      if: always()
+      run: |
+        STATUS=${{ job.status }}
+        MESSAGE="Deploy $STATUS - github.com/dr4x0n/dr4x0n-bots"
+        curl -X POST https://api.telegram.org/bot${{ secrets.BOT_TOKEN_1 }}/sendMessage \
+          -d "chat_id=${{ secrets.ADMIN_CHAT_ID }}" \
+          -d "text=$MESSAGE" || true

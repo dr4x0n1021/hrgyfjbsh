@@ -1,0 +1,21 @@
+runtime: python-3.11
+services:
+  - type: web
+    name: dr4x0n-main-bot
+    envVars:
+      - key: BOT_TOKEN_1
+        sync: false
+      - key: BOT_TOKEN_2
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+    startCommand: python main_bot.py
+
+  - type: background
+    name: keepalive
+    envVars:
+      - key: RENDER_URL
+        sync: false
+    startCommand: python keepalive.py

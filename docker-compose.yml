@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  # Telegram Bot
+  dr4x0n-bot:
+    build: .
+    container_name: dr4x0n_bot
+    environment:
+      - BOT_TOKEN_1=${BOT_TOKEN_1}
+      - BOT_TOKEN_2=${BOT_TOKEN_2}
+      - MONGO_URI=mongodb://mongo:27017/dr4x0n_bot
+      - ADMIN_IDS=${ADMIN_IDS}
+      - OWNER_ID=${OWNER_ID}
+    depends_on:
+      - mongo
+    restart: always
+    networks:
+      - dr4x0n_network
+
+  # MongoDB
+  mongo:
+    image: mongo:6.0
+    container_name: dr4x0n_mongodb
+    volumes:
+      - mongo_data:/data/db
+    environment:
+      - MONGO_INITDB_DATABASE=dr4x0n_bot
+    restart: always
+    networks:
+      - dr4x0n_network
+
+  # Health Check Service
+  health-check:
+    build: .
+    container_name: dr4x0n_health
+    command: python health_check.py
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+    depends_on:
+      - dr4x0n-bot
+    restart: always
+    networks:
+      - dr4x0n_network
+
+volumes:
+  mongo_data:
+
+networks:
+  dr4x0n_network:
+    driver: bridge
