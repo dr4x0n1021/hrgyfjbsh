@@ -1,6 +1,8 @@
 # Dr4x0n Bot - Asosiy fayl
 import logging
 import hashlib
+import threading
+import time
 import telebot
 from telebot import types
 from datetime import datetime
@@ -14,10 +16,50 @@ logger = logging.getLogger(__name__)
 
 # Bot instansiyalar
 bot = telebot.TeleBot(BOT_TOKEN_1)
-bot2 = telebot.TeleBot(BOT_TOKEN_2)
+bot2 = None
+if BOT_TOKEN_2 and BOT_TOKEN_2 not in ("YOUR_BOT_TOKEN_2", ""):
+    bot2 = telebot.TeleBot(BOT_TOKEN_2)
 
 # Vaqtinchalik data saqlayst
 user_data = {}
+
+
+def register_message_handler(*args, **kwargs):
+    def decorator(func):
+        bot.message_handler(*args, **kwargs)(func)
+        if bot2:
+            bot2.message_handler(*args, **kwargs)(func)
+        return func
+    return decorator
+
+
+def register_callback_query_handler(*args, **kwargs):
+    def decorator(func):
+        bot.callback_query_handler(*args, **kwargs)(func)
+        if bot2:
+            bot2.callback_query_handler(*args, **kwargs)(func)
+        return func
+    return decorator
+
+
+def notify_admins_about_purchase(user_id, amount):
+    """Adminlarga kristal sotib olish so'rovini yuboradi."""
+    user = User.get(user_id) or {}
+    username = user.get('username') or 'username yo\'q'
+    admins = set(ADMIN_IDS + [OWNER_ID])
+    message_text = f"""
+💎 **KRISTAL SOTIB OLISH SO'ROVI**
+
+Foydalanuvchi: @{username} (`{user_id}`)
+Miqdor: **{amount} 💎**
+
+📌 Iltimos, foydalanuvchi bilan bog'lanib, kristallarni qo'shing.
+"""
+    for admin_id in admins:
+        try:
+            bot.send_message(admin_id, message_text, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning(f"Adminga xabar yuborib bo'lmadi: {admin_id} - {e}")
 
 LANGUAGES = {
     "uz": "O'zbekcha",
@@ -71,6 +113,13 @@ def translate(key, user_id, **kwargs):
         template = TRANSLATIONS.get(key, {}).get('uz', '')
     return template.format(**kwargs)
 
+
+def is_admin_user(user_id):
+    """Admin ekanligini tekshirish. Config hamda DB bo'yicha tekshiradi."""
+    if user_id == OWNER_ID or user_id in ADMIN_IDS:
+        return True
+    return Admin.is_admin(user_id)
+
 # ============== BOSH QUYIDGILAR ==============
 
 def get_main_keyboard(user_id):
@@ -81,7 +130,7 @@ def get_main_keyboard(user_id):
     markup.add("🤖 AI Yordamchi", "🎮 CTF O'yini")
     markup.add("🤖 Bot Yaratish", "💎 Kristallar")
     
-    if Admin.is_admin(user_id):
+    if is_admin_user(user_id):
         markup.add("⚙️ Admin Panel")
     
     markup.add("❓ Yordam", "👤 Profil")
@@ -146,7 +195,7 @@ def get_advanced_tech_keyboard():
 
 # ============== BOSH HANDLER ==============
 
-@bot.message_handler(commands=['start'])
+@register_message_handler(commands=['start'])
 def start_handler(message):
     """Bot boshlanishi"""
     user_id = message.from_user.id
@@ -182,7 +231,20 @@ def start_handler(message):
         reply_markup=get_main_keyboard(user_id)
     )
 
-@bot.message_handler(regexp="^(🔒 Kiberxavfsizlik|🔬 Ilg'or Tech|🤖 AI Yordamchi|🎮 CTF O'yini|🤖 Bot Yaratish|💎 Kristallar|❓ Yordam|👤 Profil|⚙️ Admin Panel)$")
+@register_message_handler(commands=['admin'])
+def admin_command(message):
+    user_id = message.from_user.id
+    if is_admin_user(user_id):
+        bot.send_message(
+            message.chat.id,
+            "⚙️ **ADMIN PANELI**\n\nBu yerda foydalanuvchilarni, adminlarni va kristallarni boshqarishingiz mumkin.",
+            parse_mode="Markdown",
+            reply_markup=get_admin_keyboard()
+        )
+    else:
+        bot.send_message(message.chat.id, "❌ Siz admin emassiz!")
+
+@register_message_handler(regexp="^(🔒 Kiberxavfsizlik|🔬 Ilg'or Tech|🤖 AI Yordamchi|🎮 CTF O'yini|🤖 Bot Yaratish|💎 Kristallar|❓ Yordam|👤 Profil|⚙️ Admin Panel)$")
 def main_buttons_handler(message):
     """Asosiy tugmalar xandleri"""
     user_id = message.from_user.id
@@ -287,14 +349,14 @@ Savolingizni kiriting:""",
 🤖 **AI Yordamchi** - Kiberxavfsizlik savollari
 🎮 **CTF O'yini** - Qiziqarli musobaqalar
 🤖 **Bot Yaratish** - AI bilan o'z botingiz yarating
-💎 **Kristallar** - Barcha xizmalarni sotib olish
+💎 **Kristallar** - Kristal sotib olish uchun tugmachalarni bosing
 
-📞 Yordamchisi: @dr4x0n
+📞 To'lov va kristal so'rovlari uchun: @dr4x0n
 """
         bot.send_message(message.chat.id, help_text, parse_mode="Markdown")
     
     elif text == "⚙️ Admin Panel":
-        if Admin.is_admin(user_id):
+        if is_admin_user(user_id):
             bot.send_message(
                 message.chat.id,
                 "⚙️ **ADMIN PANELI**",
@@ -337,7 +399,7 @@ _Bu yerga AI javobini integratsiya qilish kerak (OpenAI yoki Groq API bilan)_
 
 # ============== CALLBACK HANDLERS ==============
 
-@bot.callback_query_handler(func=lambda call: True)
+@register_callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     """Barcha callback uchun handler"""
     user_id = call.from_user.id
@@ -354,15 +416,15 @@ def callback_handler(call):
 
     elif call.data == "check_apk":
         msg = bot.send_message(call.message.chat.id, "📱 APK havolasini kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ APK tekshiruvi hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ APK tekshiruvi hozircha test rejimida. Kali komandalariga o‘xshash: `apktool d app.apk` yoki `mobscan`.", parse_mode="Markdown"))
 
     elif call.data == "check_email":
         msg = bot.send_message(call.message.chat.id, "📧 Email manzilini kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Email tekshiruvi hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Email tekshiruvi hozircha test rejimida. Kali uslubida: `theharvester -d example.com`.", parse_mode="Markdown"))
 
     elif call.data == "check_phone":
         msg = bot.send_message(call.message.chat.id, "☎️ Telefon raqamini kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Telefon tekshiruvi hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Telefon tekshiruvi hozircha test rejimida. Kali usuli: `phoneinfoga -n +998901234567`.", parse_mode="Markdown"))
 
     elif call.data == "password_strength":
         msg = bot.send_message(call.message.chat.id, "🔐 Parolni kiriting:")
@@ -373,7 +435,7 @@ def callback_handler(call):
         bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, generate_hashes(m.text), parse_mode="Markdown"))
 
     elif call.data == "about_cybersecurity":
-        bot.send_message(call.message.chat.id, "🔒 Cybersecurity xizmatlari narxi: har bir tekshirish 5 💎. API integratsiyasi tez orada qo'shiladi.")
+        bot.send_message(call.message.chat.id, "🔒 Cybersecurity xizmatlari narxi: har bir tekshirish 5 💎. API integratsiyasi tez orada qo'shiladi. Misol: `nmap`, `whois`, `sslscan`.")
 
     elif call.data == "ip_geolocation":
         msg = bot.send_message(call.message.chat.id, "🌍 IP manzilini kiriting:")
@@ -381,23 +443,23 @@ def callback_handler(call):
 
     elif call.data == "whois_lookup":
         msg = bot.send_message(call.message.chat.id, "🗂️ Domen nomini kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ WHOIS tekshiruvi hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ WHOIS tekshiruvi hozircha test rejimida. Kali buyruq misoli: `whois example.com`.", parse_mode="Markdown"))
 
     elif call.data == "ssl_check":
         msg = bot.send_message(call.message.chat.id, "🔐 SSL tekshirish uchun sayt URL-ni kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ SSL tekshiruvi hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ SSL tekshiruvi hozircha test rejimida. Kali buyruq misoli: `sslscan example.com`.", parse_mode="Markdown"))
 
     elif call.data == "dns_lookup":
         msg = bot.send_message(call.message.chat.id, "🔍 Domen nomini kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ DNS lookup hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ DNS lookup hozircha test rejimida. Kali buyruq misoli: `dig +short example.com`.", parse_mode="Markdown"))
 
     elif call.data == "port_scan":
         msg = bot.send_message(call.message.chat.id, "⚡ Port skan uchun IP yoki saytni kiriting:")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Port scan hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Port scan hozircha test rejimida. Kali buyruq misoli: `nmap -sV example.com`.", parse_mode="Markdown"))
 
     elif call.data == "subdomain_enum":
         msg = bot.send_message(call.message.chat.id, "🕷️ Domen nomini kiriting (subdomen aniqlash uchun):")
-        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Subdomen enum hozircha test rejimida. API integratsiyasi kerak."))
+        bot.register_next_step_handler(msg, lambda m: bot.send_message(m.chat.id, "✅ Subdomen enum hozircha test rejimida. Kali buyruq misoli: `subfinder -d example.com`.", parse_mode="Markdown"))
 
     elif call.data.startswith("set_language_"):
         language_code = call.data.split("set_language_")[-1]
@@ -543,9 +605,15 @@ def callback_handler(call):
     # Crystal purchase
     elif call.data.startswith("buy_crystal_"):
         amount = int(call.data.split("_")[-1])
+        notify_admins_about_purchase(user_id, amount)
+        Transaction.create(user_id, amount, "buy", "Kristal sotib olish so'rovi")
+        markup = types.InlineKeyboardMarkup()
+        markup.add(types.InlineKeyboardButton("🗨️ Adminga yozish", url="https://t.me/dr4x0n"))
         bot.send_message(
             call.message.chat.id,
-            f"💎 {amount} kristal sotib olish uchun @dr4x0n bilan bog'lanishingiz kerak.\n\nPayment usuli: Payme, Click, yoki Bank Transfer"
+            f"✅ Sizning kristal sotib olish so'rovingiz adminlarga yuborildi.\n\n@dr4x0n bilan bog'lanib, to'lovni tasdiqlang va kristallarni oling.",
+            parse_mode="Markdown",
+            reply_markup=markup
         )
 
 def check_url_handler(message, user_id):
@@ -739,10 +807,23 @@ def remove_channel_step(message, admin_id):
 
 # ============== BOTNI ISHGA TUSHIRISH ==============
 
-if __name__ == "__main__":
+def run_bots():
     print("🤖 Dr4x0n Bot ishga tushmoqda...")
     try:
-        bot.infinity_polling()
+        threads = []
+        threads.append(threading.Thread(target=bot.infinity_polling, daemon=True))
+        if bot2:
+            threads.append(threading.Thread(target=bot2.infinity_polling, daemon=True))
+
+        for thread in threads:
+            thread.start()
+
+        for thread in threads:
+            thread.join()
+
     except Exception as e:
         logger.error(f"Bot xatosi: {e}")
         print(f"❌ Xato: {e}")
+
+if __name__ == "__main__":
+    run_bots()
